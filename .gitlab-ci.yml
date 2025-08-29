@@ -1,0 +1,121 @@
+stages:
+  - install_dependencies
+  - code_quality_check
+  - build_project
+  - deploy
+  - build_and_push_docker_image
+
+variables:
+  NODE_VERSION: "20.18.0"
+  YARN_CACHE_FOLDER: "$CI_PROJECT_DIR/.yarn/cache"
+  CI_COMMIT_BRANCH: "develop"
+  FRONTEND_IMAGE: "https://hub.docker.com/repository/docker/theonis/frontend-ces:latest"
+  DOCKER_USERNAME: $CI_REGISTRY_USER
+  DOCKER_PASSWORD: $CI_REGISTRY_PASSWORD
+
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - .yarn/cache
+    - .yarn/patches
+    - .yarn/plugins
+    - .yarn/releases
+    - .yarn/sdks
+    - .yarn/versions
+    - .pnp.*
+
+.yarn-base:
+  image: node:${NODE_VERSION}
+  before_script:
+    - corepack enable
+    - corepack prepare yarn@4.8.1 --activate
+     # Add enableImmutableInstalls to .yarnrc.yml
+    - 'echo "enableImmutableInstalls: false" >> .yarnrc.yml'  # 👈 Add this line
+    - 'echo "cacheFolder: \"${YARN_CACHE_FOLDER}\"" >> .yarnrc.yml'
+    - yarn install --immutable
+  cache:
+    key:
+      files:
+        - yarn.lock
+    paths:
+      - ${YARN_CACHE_FOLDER}
+    policy: pull-push
+
+install_dependencies:
+  stage: install_dependencies
+  extends: .yarn-base
+  script:
+    - yarn install --mode=update-lockfile
+    - echo "Dependencies installed successfully"
+  artifacts:
+    paths:
+      - node_modules/
+    expire_in: 1h
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "QA"'
+  tags:
+    - docker
+
+code_quality_check:
+  stage: code_quality_check
+  extends: .yarn-base
+  script:
+    - yarn lint --max-warnings=30
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "QA"'
+  tags:
+    - docker
+
+build_project:
+  stage: build_project
+  extends: .yarn-base
+  script:
+    - yarn build
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 day
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_COMMIT_BRANCH == "QA"'
+  tags:
+    - docker
+
+pages:
+  stage: deploy
+  image: node:${NODE_VERSION}
+  dependencies: [build_project]
+  script:
+    - mv dist public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+  tags:
+    - docker
+
+build_and_push_docker_image:
+  stage: build_and_push_docker_image
+  image: docker:latest
+  variables:
+    DOCKERHUB_REGISTRY: "https://hub.docker.com/"
+  services:
+    - docker:dind
+  script:
+    - echo "$CI_REGISTRY"
+    # Use GitLab Container Registry credentials
+    - echo "$DOCKERHUB_PASSWORD" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin "$DOCKERHUB_REGISTRY"
+    # Build with proper tagging
+    - docker build -t $FRONTEND_IMAGE .
+    # Push to registry
+    - docker push $FRONTEND_IMAGE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  tags:
+    - docker

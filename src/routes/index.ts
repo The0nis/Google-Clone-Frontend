@@ -1,0 +1,15 @@
+export const ROUTES = {
+  LOGIN: "/auth/login",
+  REGISTER: "/auth/register",
+  HOME: "/home/drive",
+  FOLDER: "/home/:path/folder/:folderId/:fileName",
+  TRASH: "/home/trash",
+  SPAM: "/home/spam",
+  PUBLIC_PAGE: "/home/:username/:id",
+  PUBLISH: "/home/my-page",
+  SHARED: "/home/shared",
+  RECENT: "/home/recent",
+  FILE: "/home/:path/:fileId",
+  SETTINGS: "/home/settings",
+  PUBLIC: "/:username",
+};
